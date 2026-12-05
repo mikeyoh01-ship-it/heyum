@@ -439,11 +439,11 @@ export async function getAdminConsultationDetail(params: {
     version: row.version,
     assignedStaffId: row.assigned_staff_id,
     assignedStaffName: row.assigned_staff_name,
-    rawAccessLevel: isActivelyAssignedAccountant
+    rawAccessLevel: (isActivelyAssignedAccountant
       ? 'FULL'
       : reviewerAllowedRaw
         ? 'REVIEW_ONLY'
-        : 'METADATA_ONLY',
+        : 'METADATA_ONLY') as 'FULL' | 'REVIEW_ONLY' | 'METADATA_ONLY',
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
     messages,

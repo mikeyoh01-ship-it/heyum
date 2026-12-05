@@ -21,19 +21,6 @@ process.env.CLAMAV_PORT = '3310';
 
 const sentMails: Array<{ to: string; subject: string; text: string }> = [];
 
-function parseSetCookie(res: Response): string {
-  const raw = res.headers.getSetCookie?.() ?? [];
-  return raw.map((c) => c.split(';')[0]!).join('; ');
-}
-
-function parseCsrf(cookieHeader: string): string {
-  for (const part of cookieHeader.split(';')) {
-    const [k, v] = part.trim().split('=');
-    if (k === 'heyum_csrf') return v ?? '';
-  }
-  return '';
-}
-
 async function createStaffWithRoles(suffix: string, roles: string[]) {
   const { getPool } = await import('@/server/db/client');
   const { hashPassword } = await import('@/server/security/password');

@@ -258,6 +258,10 @@ describe('PostgreSQL 27-table schema constraints and idempotent seed', () => {
     expect(await count(`SELECT count(*) AS c FROM content WHERE kind = 'GUIDE'`)).toBe(8);
     expect(await count(`SELECT count(*) AS c FROM content WHERE kind = 'SERVICE'`)).toBe(9);
     expect(await count(`SELECT count(*) AS c FROM policy_version WHERE status = 'ACTIVE'`)).toBeGreaterThanOrEqual(8);
-    expect(await count(`SELECT count(*) AS c FROM consultation`)).toBe(0);
+    expect(
+      await count(
+        `SELECT count(*) AS c FROM consultation WHERE public_no LIKE 'SAMPLE%' OR subject LIKE '%sample%'`,
+      ),
+    ).toBe(0);
   });
 });

@@ -2,18 +2,26 @@ import React from 'react';
 import Link from 'next/link';
 import { getServerLocale } from '@/i18n/locale';
 import { getActiveServerMember } from '@/server/auth/ssr-guards';
-import { getCategoryLabel, getPublicService } from '@/server/content/public-read-service';
+import {
+  getCategoryLabel,
+  getPublicService,
+  listPublicServices,
+} from '@/server/content/public-read-service';
+import { MemberApplyFormClient } from './MemberApplyFormClient';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ConsultationApplyGatePage({
+export default async function ConsultationApplyPage({
   searchParams,
 }: {
   searchParams: Promise<{ category?: string; service?: string }>;
 }) {
   const sp = await searchParams;
   const locale = await getServerLocale();
-  const isMember = (await getActiveServerMember()) !== null;
+  const [member, services] = await Promise.all([
+    getActiveServerMember(),
+    listPublicServices(locale),
+  ]);
 
   const category = sp.category?.toUpperCase() || '';
   const serviceCode = sp.service || '';
@@ -52,7 +60,7 @@ export default async function ConsultationApplyGatePage({
         </div>
       )}
 
-      {!isMember ? (
+      {!member ? (
         <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
           <div className="rounded-xl border border-border-subtle bg-surface-page p-6">
             <h2 className="text-xl font-extrabold text-brand-navy">
@@ -86,9 +94,15 @@ export default async function ConsultationApplyGatePage({
             <p className="mt-2 text-sm text-text-muted">
               {locale === 'en'
                 ? 'Verify email once to submit a private consultation and look up replies by consultation number.'
-                : '회원가입 없이 이메일 인증만으로 비밀 상담을 신청하고 접수번호로 답변을 조회합니다. (Plan 2 연동 예정)'}
+                : '회원가입 없이 이메일 6자리 인증만으로 비밀 상담을 신청하고 접수번호로 답변을 조회합니다.'}
             </p>
-            <div className="mt-5">
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link
+                href={`/guest/apply${qs.toString() ? `?${qs.toString()}` : ''}`}
+                className="inline-flex min-h-11 items-center rounded-lg bg-brand-navy px-5 text-sm font-bold text-white hover:bg-brand-teal"
+              >
+                {locale === 'en' ? 'Apply as guest' : '비회원 상담 신청'}
+              </Link>
               <Link
                 href="/guest/lookup"
                 className="inline-flex min-h-11 items-center rounded-lg border border-border-subtle px-5 text-sm font-bold text-brand-navy hover:border-brand-teal"
@@ -99,19 +113,16 @@ export default async function ConsultationApplyGatePage({
           </div>
         </div>
       ) : (
-        <div className="mt-6 rounded-xl border border-border-subtle bg-surface-subtle p-6 text-sm text-brand-navy">
-          <p className="font-bold">
-            {locale === 'en'
-              ? 'You are signed in. Consultation submission & private attachment workflows activate in Plan 2.'
-              : '회원 로그인 상태입니다. 상담 접수·후속 문의·비공개 첨부파일 제출 기능은 Plan 2에서 활성화됩니다.'}
-          </p>
-          <Link
-            href="/me"
-            className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-brand-teal px-5 text-sm font-bold text-white hover:bg-brand-teal-hover"
-          >
-            {locale === 'en' ? 'Go to My Page' : '마이페이지로 이동'}
-          </Link>
-        </div>
+        <MemberApplyFormClient
+          locale={locale}
+          initialCategory={category || svc?.categoryCode || 'INCOME_TAX'}
+          initialService={serviceCode}
+          services={services.map((s) => ({
+            code: s.code,
+            title: s.title,
+            categoryCode: s.categoryCode,
+          }))}
+        />
       )}
     </div>
   );
