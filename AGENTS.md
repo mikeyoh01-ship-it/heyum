@@ -18,15 +18,36 @@
 
 ---
 
-## 2. 커뮤니케이션 및 작업 워크플로우
+## 2. 커뮤니케이션, 필수 스킬 설치 및 작업 워크플로우
 
+### 2.1 필수 플러그인·스킬 자동 확인 및 설치
+본 프로젝트의 모든 CLI/에이전트 세션은 아래 3개 GitHub 스킬 플러그인을 필수로 사용한다.
+
+| 플러그인 | GitHub 저장소 | 용도 |
+|---|---|---|
+| `superpowers` | `GitHub: obra/superpowers` | `brainstorming`, `writing-plans`, `executing-plans`, `test-driven-development`, `verification-before-completion` |
+| `ui-ux-pro-max` | `GitHub: nextlevelbuilder/ui-ux-pro-max-skill` | UI/UX 디자인 시스템·토큰·접근성·레이아웃 최우선 적용 |
+| `caveman` | `GitHub: JuliusBrussee/caveman` | 간결한 기술 응답 모드(기본 활성) |
+
+- 세션 시작 시 `Available skills` 또는 `agy plugin list` / `~/.gemini/config/plugins/`에서 위 3개 중 미설치 항목이 감지되면, 본 작업 진행 전 미설치 플러그인 설치를 안내·실행한다:
+  ```bash
+  agy plugin install obra/superpowers
+  agy plugin install nextlevelbuilder/ui-ux-pro-max-skill
+  agy plugin install JuliusBrussee/caveman
+  ```
+- 설치 완료 후 `SKILL.md`를 로드해 즉시 워크플로우에 반영한다.
+
+### 2.2 언어 및 `caveman` 기본 활성화 프로토콜
 - **언어**: 한국어 기본. 코드·식별자·명령어·에러 문자열·기술 용어는 원문 유지.
-- **응답 스타일 (`caveman`)**: 결론 먼저, 인사·서론·군더더기 제거, 기술 사실 누락 금지.
-- **개발 절차 (`superpowers`)**:
-  1. 모든 신규 기능·구조 변경은 `brainstorming` → 설계 문서 승인 전까지 제품 코드·스캐폴딩·의존성 설치 금지.
-  2. 설계 승인 직후 `writing-plans`로 실행 계획 작성.
-  3. 단계별 구현 + 테스트(TDD 권장) → `verification-before-completion` 통과 후에만 완료 보고.
-  4. 작업 종료 시 요구사항 ID, 변경 파일/마이그레이션, API/화면 영향, 보안 영향, 테스트 명령·결과, 남은 이슈를 기록.
+- **기본 모드 (`caveman`)**: 별도 해제 요청이 없는 한 **기본적으로 `caveman` 스킬 모드를 활성화**한다(결론 먼저, 인사·서론·군더더기 제거, 기술 사실 누락 금지).
+- **CLI 시작 시 확인**: 새 CLI 세션의 첫 응답에서 `caveman` 모드 활성화 여부를 사용자에게 짧게 묻고(기본값: 활성 유지), 사용자가 `/caveman off` 또는 `"normal mode"`를 요청한 경우에만 일반 응답 모드로 전환한다.
+  - 확인 문구 예: `caveman 모드 기본 활성 상태입니다. 유지할까요? (해제: /caveman off)`
+
+### 2.3 필수 개발·디자인 스킬 적용 순서
+1. **모든 개발 프로젝트 최우선 (`brainstorming`)**: 모든 신규 개발·기능 추가·구조 변경·행동 변경은 반드시 `brainstorming` 스킬(`obra/superpowers`)을 먼저 적용한다. 설계 문서 승인 전까지 제품 코드·스캐폴딩·의존성 설치 금지.
+2. **UI/UX 디자인 최우선 (`ui-ux-pro-max`)**: 모든 화면 설계·레이아웃·컴포넌트·스타일·접근성·반응형 작업은 `ui-ux-pro-max` 스킬(`nextlevelbuilder/ui-ux-pro-max-skill`)을 최우선으로 로드·적용한다(§6 규약 준수).
+3. **계획·구현·검증**: 설계 승인 직후 `writing-plans`로 실행 계획 작성 → 단계별 구현 + TDD(`test-driven-development`) → `verification-before-completion` 통과 후에만 완료 보고.
+4. **종료 기록**: 작업 종료 시 요구사항 ID, 변경 파일/마이그레이션, API/화면 영향, 보안 영향, 테스트 명령·결과, 남은 이슈를 기록.
 
 ---
 
