@@ -36,6 +36,10 @@ export function LoginFormClient({
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors([]);
+    if (!email.trim() || !password) {
+      reportError('email', locale === 'en' ? 'Enter email and password.' : '이메일과 비밀번호를 입력해 주세요.');
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch('/api/v1/auth/login', {
@@ -49,6 +53,8 @@ export function LoginFormClient({
         return;
       }
       setStep('otp');
+    } catch {
+      reportError('email', locale === 'en' ? 'Network error. Please retry.' : '네트워크 오류가 발생했습니다. 다시 시도해 주세요.');
     } finally {
       setBusy(false);
     }
@@ -57,6 +63,10 @@ export function LoginFormClient({
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors([]);
+    if (!/^\d{6}$/.test(otpCode)) {
+      reportError('otpCode', locale === 'en' ? 'Enter the 6-digit code.' : '6자리 인증번호를 입력해 주세요.');
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch('/api/v1/auth/verify', {
@@ -71,6 +81,8 @@ export function LoginFormClient({
       }
       router.push(returnTo);
       router.refresh();
+    } catch {
+      reportError('otpCode', locale === 'en' ? 'Network error. Please retry.' : '네트워크 오류가 발생했습니다. 다시 시도해 주세요.');
     } finally {
       setBusy(false);
     }

@@ -3,6 +3,7 @@ import { LOCALE_COOKIE_NAME } from '@/i18n/locale';
 import { getPool } from '@/server/db/client';
 import { handleApiError } from '@/server/http/error-handler';
 import { createRequestId, jsonOk } from '@/server/http/response';
+import { assertCsrfValid, assertOriginMatches } from '@/server/security/csrf';
 import { getSessionFromRequest } from '@/server/security/session';
 
 const localeBodySchema = z.object({
@@ -12,8 +13,13 @@ const localeBodySchema = z.object({
 export async function POST(request: Request) {
   const requestId = createRequestId(request);
   try {
-    const body = localeBodySchema.parse(await request.json());
+    assertOriginMatches(request);
     const session = await getSessionFromRequest(request);
+    if (session) {
+      assertCsrfValid(request, session);
+    }
+
+    const body = localeBodySchema.parse(await request.json());
     if (session?.subjectType === 'MEMBER' && session.memberId) {
       await getPool().query(
         `UPDATE member SET locale = $1, updated_at = NOW() WHERE member_id = $2`,

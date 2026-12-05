@@ -66,6 +66,8 @@ export function RegisterFormClient({
         return;
       }
       setOtpSent(true);
+    } catch {
+      focusErrors([{ field: 'email', message: locale === 'en' ? 'Network error. Please retry.' : '네트워크 오류가 발생했습니다. 다시 시도해 주세요.' }]);
     } finally {
       setBusyOtp(false);
     }
@@ -74,6 +76,14 @@ export function RegisterFormClient({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors([]);
+    const clientErrors: Array<{ field: string; message: string }> = [];
+    if (!agreeTerms) clientErrors.push({ field: 'agreeTerms', message: locale === 'en' ? 'Agree to Terms of Service.' : '이용약관에 동의해 주세요.' });
+    if (!agreePrivacy) clientErrors.push({ field: 'agreePrivacy', message: locale === 'en' ? 'Agree to Personal Data Collection & Use.' : '개인정보 수집·이용에 동의해 주세요.' });
+    if (!confirmAge14) clientErrors.push({ field: 'confirmAge14', message: locale === 'en' ? 'Confirm age 14 or older.' : '만 14세 이상 여부를 확인해 주세요.' });
+    if (clientErrors.length > 0) {
+      focusErrors(clientErrors);
+      return;
+    }
     setBusySubmit(true);
     try {
       const res = await fetch('/api/v1/auth/register', {
@@ -108,6 +118,8 @@ export function RegisterFormClient({
       }
       router.push(returnTo);
       router.refresh();
+    } catch {
+      focusErrors([{ field: 'email', message: locale === 'en' ? 'Network error. Please retry.' : '네트워크 오류가 발생했습니다. 다시 시도해 주세요.' }]);
     } finally {
       setBusySubmit(false);
     }
@@ -130,7 +142,7 @@ export function RegisterFormClient({
           <ErrorSummary errors={errors} summaryRef={summaryRef} />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label htmlFor="field-name" className="mb-1.5 block text-sm font-bold text-brand-navy">
@@ -324,21 +336,25 @@ export function RegisterFormClient({
           </details>
 
           <div className="space-y-2 pt-1 text-sm">
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5">
+            <label htmlFor="field-agreeTerms" className="flex min-h-11 cursor-pointer items-center gap-2.5">
               <input
+                id="field-agreeTerms"
                 type="checkbox"
                 checked={agreeTerms}
                 onChange={(e) => setAgreeTerms(e.target.checked)}
+                aria-invalid={errors.some((err) => err.field === 'agreeTerms')}
                 required
                 className="size-4 accent-brand-teal"
               />
               <span>{locale === 'en' ? '[Required] Agree to Terms of Service' : '[필수] 이용약관 동의'}</span>
             </label>
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5">
+            <label htmlFor="field-agreePrivacy" className="flex min-h-11 cursor-pointer items-center gap-2.5">
               <input
+                id="field-agreePrivacy"
                 type="checkbox"
                 checked={agreePrivacy}
                 onChange={(e) => setAgreePrivacy(e.target.checked)}
+                aria-invalid={errors.some((err) => err.field === 'agreePrivacy')}
                 required
                 className="size-4 accent-brand-teal"
               />
@@ -348,11 +364,13 @@ export function RegisterFormClient({
                   : '[필수] 개인정보 수집·이용 동의'}
               </span>
             </label>
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5">
+            <label htmlFor="field-confirmAge14" className="flex min-h-11 cursor-pointer items-center gap-2.5">
               <input
+                id="field-confirmAge14"
                 type="checkbox"
                 checked={confirmAge14}
                 onChange={(e) => setConfirmAge14(e.target.checked)}
+                aria-invalid={errors.some((err) => err.field === 'confirmAge14')}
                 required
                 className="size-4 accent-brand-teal"
               />
@@ -373,7 +391,7 @@ export function RegisterFormClient({
         </form>
 
         <div className="mt-6 border-t border-border-subtle pt-4 text-xs font-bold text-brand-teal">
-          <Link href="/login" className="hover:underline">
+          <Link href={`/login?returnTo=${encodeURIComponent(returnTo)}`} className="hover:underline">
             {locale === 'en' ? 'Already have an account? Sign in' : '이미 계정이 있으신가요? 로그인'}
           </Link>
         </div>

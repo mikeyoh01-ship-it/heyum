@@ -31,9 +31,17 @@ export interface MemberDto {
 }
 
 export function getClientIpHash(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   const realIp = request.headers.get('x-real-ip')?.trim();
-  return sha256Hex(forwarded || realIp || '127.0.0.1');
+  if (realIp) {
+    return sha256Hex(realIp);
+  }
+  const forwardedParts = request.headers
+    .get('x-forwarded-for')
+    ?.split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const rightmostForwarded = forwardedParts?.[forwardedParts.length - 1];
+  return sha256Hex(rightmostForwarded || '127.0.0.1');
 }
 
 export async function requestEmailChallenge(params: {
@@ -90,6 +98,18 @@ export async function registerMember(params: {
 }> {
   const emailNorm = params.email.trim().toLowerCase();
   const loginIdNorm = params.loginId.trim().toLowerCase();
+
+  // Check duplicate account BEFORE consuming OTP so a loginId conflict never burns a valid OTP
+  const preDup = await getPool().query<{ member_id: string }>(
+    `SELECT member_id FROM member
+     WHERE status <> 'WITHDRAWN'
+       AND (LOWER(email_norm) = $1 OR LOWER(login_id) = $2)
+     LIMIT 1`,
+    [emailNorm, loginIdNorm],
+  );
+  if (preDup.rows[0]) {
+    throw new AuthServiceError(409, 'DUPLICATE_ACCOUNT', '이미 사용 중인 이메일 또는 아이디입니다.');
+  }
 
   const otpRes = await verifyOtpChallenge({
     purpose: 'REGISTER',

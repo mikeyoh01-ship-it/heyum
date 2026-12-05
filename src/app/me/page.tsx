@@ -1,16 +1,15 @@
 import React from 'react';
 import Link from 'next/link';
 import { getServerLocale } from '@/i18n/locale';
-import { getPool } from '@/server/db/client';
-import { getSessionFromServerCookies } from '@/server/security/session';
+import { getActiveServerMember } from '@/server/auth/ssr-guards';
 
 export const dynamic = 'force-dynamic';
 
 export default async function MyPage() {
   const locale = await getServerLocale();
-  const session = await getSessionFromServerCookies();
+  const member = await getActiveServerMember();
 
-  if (!session || session.subjectType !== 'MEMBER' || !session.memberId || session.authStage !== 'ACTIVE') {
+  if (!member) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12 md:px-6">
         <h1 className="text-3xl font-black text-brand-navy">
@@ -39,23 +38,15 @@ export default async function MyPage() {
     );
   }
 
-  const mRes = await getPool().query<{ name: string; email_norm: string; login_id: string }>(
-    `SELECT name, email_norm, login_id FROM member WHERE member_id = $1 LIMIT 1`,
-    [session.memberId.toString()],
-  );
-  const member = mRes.rows[0];
-
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 md:px-6">
       <span className="text-xs font-extrabold tracking-[0.16em] text-brand-teal">MY PAGE</span>
       <h1 className="mt-2 text-3xl font-black text-brand-navy">
         {locale === 'en' ? 'My page' : '마이페이지'}
       </h1>
-      {member && (
-        <p className="mt-2 text-sm text-text-muted" data-testid="mypage-member-info">
-          {member.name} ({member.login_id}) · {member.email_norm}
-        </p>
-      )}
+      <p className="mt-2 text-sm text-text-muted" data-testid="mypage-member-info">
+        {member.name} ({member.loginId}) · {member.email}
+      </p>
 
       <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
         {[

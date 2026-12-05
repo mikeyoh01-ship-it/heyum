@@ -1,3 +1,5 @@
+import { getEnv } from '@/server/config/env';
+
 let stopped = false;
 
 function handleSignal(signal: string) {
@@ -9,6 +11,7 @@ process.on('SIGTERM', () => handleSignal('SIGTERM'));
 process.on('SIGINT', () => handleSignal('SIGINT'));
 
 async function main() {
+  getEnv();
   console.log('[heyum-worker] started');
   while (!stopped) {
     await new Promise((resolve) => setTimeout(resolve, 10_000));

@@ -42,6 +42,11 @@ export function handleApiError(err: unknown, requestId: string): NextResponse {
     return jsonError('CSRF_INVALID', '보안 토큰 검증에 실패했습니다.', 403, { requestId });
   }
 
+  const pgCode = (err as { code?: string } | null)?.code;
+  if (pgCode === '23505') {
+    return jsonError('DUPLICATE_ACCOUNT', '이미 사용 중인 정보입니다.', 409, { requestId });
+  }
+
   console.error('[heyum-api-error]', {
     requestId,
     name: err instanceof Error ? err.name : 'UnknownError',

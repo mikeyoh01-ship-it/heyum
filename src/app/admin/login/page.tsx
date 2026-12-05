@@ -64,6 +64,8 @@ export default function AdminLoginPage() {
       } else {
         setStage('verify');
       }
+    } catch {
+      fail('email', '네트워크 오류가 발생했습니다. 다시 시도해 주세요.');
     } finally {
       setBusy(false);
     }
@@ -87,6 +89,8 @@ export default function AdminLoginPage() {
       }
       router.push('/admin');
       router.refresh();
+    } catch {
+      fail('totpCode', '네트워크 오류가 발생했습니다. 다시 시도해 주세요.');
     } finally {
       setBusy(false);
     }

@@ -42,7 +42,11 @@ test.describe('Plan 1 Public Shell, V3.4 Fidelity (TC16, TC17, T07) & Live Auth 
       expect(await page.locator('header img').count()).toBe(0);
       expect(await page.locator('footer img').count()).toBe(0);
 
-      // All 8 global nav items stay on a single horizontal row (identical top y)
+      // All 8 global nav items stay visible (never crushed to 0px) on a single horizontal row
+      const navBox = await page.getByTestId('global-nav').boundingBox();
+      expect(navBox).not.toBeNull();
+      expect(navBox!.width).toBeGreaterThan(200);
+
       const navItems = page.locator('[data-testid="global-nav"] > *');
       expect(await navItems.count()).toBe(8);
       const boxes = await navItems.evaluateAll((els) =>
@@ -57,6 +61,14 @@ test.describe('Plan 1 Public Shell, V3.4 Fidelity (TC16, TC17, T07) & Live Auth 
       await expect(page.getByTestId('megamenu-panel')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('megamenu-panel')).toBeHidden();
+    }
+
+    // Verify zero favicon links and zero brand images across all key routes
+    for (const route of ['/', '/services', '/guides', '/cases', '/login', '/register']) {
+      await page.goto(route);
+      expect(await page.locator('link[rel*="icon"]').count()).toBe(0);
+      expect(await page.locator('header img').count()).toBe(0);
+      expect(await page.locator('footer img').count()).toBe(0);
     }
   });
 
@@ -124,8 +136,8 @@ test.describe('Plan 1 Public Shell, V3.4 Fidelity (TC16, TC17, T07) & Live Auth 
     await page.getByRole('button', { name: /로그아웃|Sign out/ }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    // Login back with password + Mailpit OTP
-    await page.goto('/login');
+    // Login back with returnTo CTA context preserved across login + locale toggle
+    await page.goto('/login?returnTo=%2Fconsultations%2Fapply%3Fcategory%3DVAT%26service%3Decommerce');
     await page.fill('#field-email', email);
     await page.fill('#field-password', 'E2eValidPass!2026');
     await page.getByRole('button', { name: /이메일 인증번호 받기|Continue with email code/ }).click();
@@ -135,7 +147,14 @@ test.describe('Plan 1 Public Shell, V3.4 Fidelity (TC16, TC17, T07) & Live Auth 
     await page.fill('#field-otpCode', loginOtp);
     await page.getByRole('button', { name: /인증 완료 및 로그인|Verify & sign in/ }).click();
 
-    await expect(page).toHaveURL(/\/me$/);
-    await expect(page.getByTestId('mypage-member-info')).toContainText(loginId);
+    await expect(page).toHaveURL(/\/consultations\/apply\?category=VAT&service=ecommerce$/);
+    await expect(page.getByTestId('selected-consult-context')).toBeVisible();
+
+    // Switching language while signed in succeeds (CSRF header sent) and preserves URL query
+    await page.getByTestId('lang-en').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page).toHaveURL(/\/consultations\/apply\?category=VAT&service=ecommerce$/);
+    await page.getByTestId('lang-ko').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
   });
 });

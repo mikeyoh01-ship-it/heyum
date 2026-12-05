@@ -36,11 +36,17 @@ export function PasswordResetClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrors([{ field: 'email', message: data.message }]);
+        const list = Array.isArray(data.fieldErrors) && data.fieldErrors.length > 0
+          ? data.fieldErrors.map((f: { field: string; message?: string }) => ({ field: f.field, message: f.message || data.message }))
+          : [{ field: 'email', message: data.message }];
+        setErrors(list);
         setTimeout(() => summaryRef.current?.focus(), 0);
         return;
       }
       setMessage(data.message);
+    } catch {
+      setErrors([{ field: 'email', message: locale === 'en' ? 'Network error. Please retry.' : '네트워크 오류가 발생했습니다.' }]);
+      setTimeout(() => summaryRef.current?.focus(), 0);
     } finally {
       setBusy(false);
     }
@@ -58,7 +64,10 @@ export function PasswordResetClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrors([{ field: 'newPassword', message: data.message }]);
+        const list = Array.isArray(data.fieldErrors) && data.fieldErrors.length > 0
+          ? data.fieldErrors.map((f: { field: string; message?: string }) => ({ field: f.field, message: f.message || data.message }))
+          : [{ field: 'newPassword', message: data.message }];
+        setErrors(list);
         setTimeout(() => summaryRef.current?.focus(), 0);
         return;
       }
@@ -67,6 +76,9 @@ export function PasswordResetClient({
           ? 'Password updated. All previous sessions have been revoked.'
           : '비밀번호가 변경되었으며 기존 세션이 모두 만료되었습니다. 다시 로그인해 주세요.',
       );
+    } catch {
+      setErrors([{ field: 'newPassword', message: locale === 'en' ? 'Network error. Please retry.' : '네트워크 오류가 발생했습니다.' }]);
+      setTimeout(() => summaryRef.current?.focus(), 0);
     } finally {
       setBusy(false);
     }

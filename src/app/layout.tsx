@@ -3,9 +3,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { getMessages } from '@/i18n/dictionary';
 import { getServerLocale } from '@/i18n/locale';
+import { getActiveServerMember } from '@/server/auth/ssr-guards';
 import { listPublicServices } from '@/server/content/public-read-service';
-import { getPool } from '@/server/db/client';
-import { getSessionFromServerCookies } from '@/server/security/session';
 import { SingleRowHeader } from '@/components/layout/SingleRowHeader';
 import { Footer } from '@/components/layout/Footer';
 
@@ -18,17 +17,9 @@ export const metadata: Metadata = {
 
 async function getCurrentMemberSummary(): Promise<{ name: string; loginId: string } | null> {
   try {
-    const session = await getSessionFromServerCookies();
-    if (!session || session.subjectType !== 'MEMBER' || !session.memberId || session.authStage !== 'ACTIVE') {
-      return null;
-    }
-    const res = await getPool().query<{ name: string; login_id: string | null; status: string }>(
-      `SELECT name, login_id, status FROM member WHERE member_id = $1 LIMIT 1`,
-      [session.memberId.toString()],
-    );
-    const row = res.rows[0];
-    if (!row || row.status !== 'ACTIVE' || !row.login_id) return null;
-    return { name: row.name, loginId: row.login_id };
+    const member = await getActiveServerMember();
+    if (!member) return null;
+    return { name: member.name, loginId: member.loginId };
   } catch {
     return null;
   }

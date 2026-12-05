@@ -1,8 +1,8 @@
 import React from 'react';
 import Link from 'next/link';
 import { getServerLocale } from '@/i18n/locale';
+import { getActiveServerMember } from '@/server/auth/ssr-guards';
 import { getCategoryLabel, getPublicService } from '@/server/content/public-read-service';
-import { getSessionFromServerCookies } from '@/server/security/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +13,7 @@ export default async function ConsultationApplyGatePage({
 }) {
   const sp = await searchParams;
   const locale = await getServerLocale();
-  const session = await getSessionFromServerCookies();
-  const isMember = session?.subjectType === 'MEMBER' && session.authStage === 'ACTIVE';
+  const isMember = (await getActiveServerMember()) !== null;
 
   const category = sp.category?.toUpperCase() || '';
   const serviceCode = sp.service || '';

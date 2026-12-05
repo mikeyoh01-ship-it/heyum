@@ -1,22 +1,12 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
-import { getPool } from '@/server/db/client';
-import { getSessionFromServerCookies } from '@/server/security/session';
+import { getActiveServerAdmin } from '@/server/auth/ssr-guards';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboardPage() {
-  const session = await getSessionFromServerCookies();
-  if (!session || session.subjectType !== 'MEMBER' || !session.memberId || session.authStage !== 'ACTIVE' || !session.mfaVerifiedAt) {
-    redirect('/admin/login');
-  }
-
-  const roleRes = await getPool().query<{ code: string }>(
-    `SELECT r.code FROM member_role mr JOIN role r ON r.role_id = mr.role_id WHERE mr.member_id = $1`,
-    [session.memberId.toString()],
-  );
-  const roles = roleRes.rows.map((r) => r.code);
-  if (roles.length === 0) {
+  const admin = await getActiveServerAdmin();
+  if (!admin) {
     redirect('/admin/login');
   }
 
@@ -28,7 +18,7 @@ export default async function AdminDashboardPage() {
           <h1 className="text-2xl font-black text-brand-navy">운영 대시보드 (A01)</h1>
         </div>
         <span className="rounded-full bg-surface-soft px-3 py-1 text-xs font-bold text-brand-teal">
-          MFA Verified · Roles: {roles.join(', ')}
+          MFA Verified · Roles: {admin.roles.join(', ')}
         </span>
       </div>
       <p className="mt-6 rounded-lg border border-border-subtle bg-surface-subtle p-5 text-sm text-text-muted">

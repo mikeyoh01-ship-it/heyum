@@ -40,26 +40,30 @@ function readCookie(name: string): string {
 export function SingleRowHeader({ locale, messages, services, member }: HeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [megaOpen, setMegaOpen] = useState(false);
+  const [megaOpenPath, setMegaOpenPath] = useState<string | null>(null);
+  const megaOpen = megaOpenPath === pathname;
+  const setMegaOpen = (open: boolean | ((prev: boolean) => boolean)) => {
+    setMegaOpenPath((prev) => {
+      const currentlyOpen = prev === pathname;
+      const next = typeof open === 'function' ? open(currentlyOpen) : open;
+      return next ? pathname : null;
+    });
+  };
   const [loggingOut, setLoggingOut] = useState(false);
   const megaTriggerRef = useRef<HTMLButtonElement>(null);
   const headerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    setMegaOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
     if (!megaOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMegaOpen(false);
+        setMegaOpenPath(null);
         megaTriggerRef.current?.focus();
       }
     };
     const onPointerDown = (e: MouseEvent) => {
       if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
-        setMegaOpen(false);
+        setMegaOpenPath(null);
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -72,12 +76,19 @@ export function SingleRowHeader({ locale, messages, services, member }: HeaderPr
 
   const switchLocale = async (nextLocale: Locale) => {
     if (nextLocale === locale) return;
-    await fetch('/api/v1/locale', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ locale: nextLocale }),
-    });
-    router.refresh();
+    try {
+      const csrf = readCookie('heyum_csrf');
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      if (csrf) headers['x-csrf-token'] = csrf;
+      await fetch('/api/v1/locale', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ locale: nextLocale }),
+      });
+      router.refresh();
+    } catch {
+      // Ignore transient network errors on locale toggle
+    }
   };
 
   const handleLogout = async () => {
@@ -89,6 +100,8 @@ export function SingleRowHeader({ locale, messages, services, member }: HeaderPr
         headers: { 'x-csrf-token': csrf },
       });
       router.push('/');
+      router.refresh();
+    } catch {
       router.refresh();
     } finally {
       setLoggingOut(false);
@@ -123,7 +136,7 @@ export function SingleRowHeader({ locale, messages, services, member }: HeaderPr
         <nav
           aria-label="Global Navigation"
           data-testid="global-nav"
-          className="flex min-w-0 flex-1 flex-nowrap items-center gap-4 overflow-x-auto whitespace-nowrap px-1"
+          className="flex min-w-max shrink-0 flex-nowrap items-center gap-4 whitespace-nowrap px-1 lg:min-w-0 lg:flex-1 lg:overflow-x-auto"
         >
           <Link href="/" className={linkClass(pathname === '/')}>
             {messages.nav.home}
