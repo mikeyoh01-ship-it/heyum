@@ -891,11 +891,16 @@ export async function runSeed(options?: {
           timeCost: 2,
           parallelism: 1,
         });
+        const baseLogin = adminEmail
+          .split('@')[0]!
+          .replace(/[^A-Za-z0-9_]/g, '_')
+          .slice(0, 26);
+        const adminLoginId = baseLogin.length >= 4 ? baseLogin : `adm_${baseLogin}`.padEnd(8, '0');
         const mIns = await client.query<{ member_id: string }>(
           `INSERT INTO member (email_norm, name, login_id, birth_date, mobile_cipher, password_hash, email_verified_at, status)
-           VALUES ($1, '시스템 관리자', 'heyum_sysadmin', '1990-01-01', NULL, $2, NOW(), 'ACTIVE')
+           VALUES ($1, '시스템 관리자', $2, '1990-01-01', NULL, $3, NOW(), 'ACTIVE')
            RETURNING member_id`,
-          [adminEmail, pwHash],
+          [adminEmail, adminLoginId, pwHash],
         );
         const memberId = mIns.rows[0]!.member_id;
         await client.query(`INSERT INTO staff (member_id, active) VALUES ($1, TRUE)`, [memberId]);
