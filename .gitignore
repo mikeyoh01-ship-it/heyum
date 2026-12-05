@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.*
+
+# Next.js
+.next/
+out/
+dist/
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# Local storage & test outputs
+.storage/
+playwright-report/
+test-results/
+coverage/
+
+# Superpowers local scratch
+.superpowers/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.log

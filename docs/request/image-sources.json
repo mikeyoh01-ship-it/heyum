@@ -1,0 +1,56 @@
+[
+  {
+    "service": "세무 기장",
+    "primary": "https://www.pexels.com/photo/8292887/",
+    "image": "https://images.pexels.com/photos/8292887/pexels-photo-8292887.jpeg",
+    "alternate": "https://www.pexels.com/photo/7289719/"
+  },
+  {
+    "service": "쇼핑몰",
+    "primary": "https://www.pexels.com/photo/6214474/",
+    "image": "https://images.pexels.com/photos/6214474/pexels-photo-6214474.jpeg",
+    "alternate": "https://www.pexels.com/photo/7857559/"
+  },
+  {
+    "service": "학원",
+    "primary": "https://www.pexels.com/photo/8617940/",
+    "image": "https://images.pexels.com/photos/8617940/pexels-photo-8617940.jpeg",
+    "alternate": "https://www.pexels.com/photo/8923042/"
+  },
+  {
+    "service": "요식업",
+    "primary": "https://www.pexels.com/photo/40025142/",
+    "image": "https://images.pexels.com/photos/40025142/pexels-photo-40025142.jpeg",
+    "alternate": "https://www.pexels.com/photo/4353572/"
+  },
+  {
+    "service": "스타트업",
+    "primary": "https://www.pexels.com/photo/5257759/",
+    "image": "https://images.pexels.com/photos/5257759/pexels-photo-5257759.jpeg",
+    "alternate": "https://www.pexels.com/photo/7550303/"
+  },
+  {
+    "service": "크리에이터",
+    "primary": "https://www.pexels.com/photo/2041396/",
+    "image": "https://images.pexels.com/photos/2041396/pexels-photo-2041396.jpeg",
+    "alternate": "https://www.pexels.com/photo/2608519/"
+  },
+  {
+    "service": "컨설팅",
+    "primary": "https://www.pexels.com/photo/8441778/",
+    "image": "https://images.pexels.com/photos/8441778/pexels-photo-8441778.jpeg",
+    "alternate": "https://www.pexels.com/photo/7979588/"
+  },
+  {
+    "service": "경정청구",
+    "primary": "https://www.pexels.com/photo/8962448/",
+    "image": "https://images.pexels.com/photos/8962448/pexels-photo-8962448.jpeg",
+    "alternate": "https://www.pexels.com/photo/8297220/"
+  },
+  {
+    "service": "세금 계산기",
+    "primary": "https://www.pexels.com/photo/33175651/",
+    "image": "https://images.pexels.com/photos/33175651/pexels-photo-33175651.jpeg",
+    "alternate": "https://www.pexels.com/photo/7651738/"
+  }
+]
