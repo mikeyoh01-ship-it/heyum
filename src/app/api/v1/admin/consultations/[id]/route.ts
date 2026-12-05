@@ -12,7 +12,7 @@ export async function GET(
   try {
     const adminCtx = await requireAdminSession(
       request,
-      ['INTAKE_MANAGER', 'TAX_ACCOUNTANT', 'REVIEWER'],
+      ['INTAKE_MANAGER', 'TAX_ACCOUNTANT', 'REVIEWER', 'OPS_ADMIN'],
       { skipCsrf: true },
     );
     const { id } = await context.params;

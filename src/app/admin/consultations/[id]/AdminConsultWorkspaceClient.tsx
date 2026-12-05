@@ -43,12 +43,23 @@ export function AdminConsultWorkspaceClient({
   const existingDraft = [...detail.messages].reverse().find((m) => m.type === 'ANSWER_DRAFT');
   const [answerBody, setAnswerBody] = useState(existingDraft?.body ?? '');
   const [infoBody, setInfoBody] = useState('');
+  const [pubTitle, setPubTitle] = useState(detail.subject);
+  const [pubSummary, setPubSummary] = useState('');
+  const [pubQ, setPubQ] = useState('');
+  const [pubA, setPubA] = useState('');
+  const [caseTitle, setCaseTitle] = useState('');
+  const [caseBg, setCaseBg] = useState('');
+  const [caseReview, setCaseReview] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
   const canAssign = roles.includes('INTAKE_MANAGER') || roles.includes('OPS_ADMIN');
   const canAnswer = detail.rawAccessLevel === 'FULL' && roles.includes('TAX_ACCOUNTANT');
+  const canClose =
+    detail.status === 'ANSWERED' && (canAnswer || roles.includes('OPS_ADMIN'));
+  const canCancel =
+    ['RECEIVED', 'ACCEPTED'].includes(detail.status) && canAssign;
 
   async function postJson(url: string, body: Record<string, unknown>, okMessage: string) {
     setBusy(true);
@@ -252,6 +263,160 @@ export function AdminConsultWorkspaceClient({
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {(canClose || canCancel) && (
+        <section className="flex flex-wrap gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-4">
+          {canClose && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                postJson(
+                  `/api/v1/admin/consultations/${detail.consultId}/status`,
+                  { status: 'CLOSED', version },
+                  '상담이 종료(CLOSED)되었습니다.',
+                )
+              }
+              className="min-h-10 rounded border border-brand-navy px-4 text-xs font-bold text-brand-navy"
+            >
+              상담 종료 (CLOSED)
+            </button>
+          )}
+          {canCancel && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                postJson(
+                  `/api/v1/admin/consultations/${detail.consultId}/status`,
+                  { status: 'CANCELLED', version },
+                  '상담 접수가 취소(CANCELLED)되었습니다.',
+                )
+              }
+              className="min-h-10 rounded border border-status-danger px-4 text-xs font-bold text-status-danger"
+            >
+              접수 취소 (CANCELLED)
+            </button>
+          )}
+        </section>
+      )}
+
+      {canAnswer && detail.visibilityRequest === 'PUBLIC' && (
+        <section className="space-y-3 rounded-lg border border-border-subtle p-4">
+          <h2 className="text-sm font-extrabold text-brand-navy">공개 상담용 별도 검수 원고 작성 (A03)</h2>
+          <p className="text-xs text-text-muted">
+            상담 원문을 직접 노출하지 않고 개인정보를 제거한 별도 요약 원고를 작성해 검수자에게 제출합니다.
+          </p>
+          <input
+            aria-label="공개 원고 제목"
+            type="text"
+            value={pubTitle}
+            onChange={(e) => setPubTitle(e.target.value)}
+            placeholder="공개 원고 제목"
+            className="min-h-10 w-full rounded border border-border-subtle px-3 text-xs"
+          />
+          <input
+            aria-label="공개 원고 한 줄 요약"
+            type="text"
+            value={pubSummary}
+            onChange={(e) => setPubSummary(e.target.value)}
+            placeholder="한 줄 요약"
+            className="min-h-10 w-full rounded border border-border-subtle px-3 text-xs"
+          />
+          <textarea
+            aria-label="비식별 질문 요지"
+            rows={3}
+            value={pubQ}
+            onChange={(e) => setPubQ(e.target.value)}
+            placeholder="비식별 질문 요지"
+            className="w-full rounded border border-border-subtle p-2.5 text-xs"
+          />
+          <textarea
+            aria-label="공개용 검토 답변 요약"
+            rows={3}
+            value={pubA}
+            onChange={(e) => setPubA(e.target.value)}
+            placeholder="공개용 검토 답변 요약"
+            className="w-full rounded border border-border-subtle p-2.5 text-xs"
+          />
+          <button
+            type="button"
+            disabled={busy || !pubTitle.trim() || !pubSummary.trim() || !pubQ.trim() || !pubA.trim()}
+            onClick={() =>
+              postJson(
+                `/api/v1/admin/publications/${detail.consultId}/draft`,
+                {
+                  locale: 'ko',
+                  title: pubTitle.trim(),
+                  summary: pubSummary.trim(),
+                  questionSummary: pubQ.trim(),
+                  answerSummary: pubA.trim(),
+                },
+                '공개용 검수 초안이 저장되었습니다. A03 공개 검수에서 검수 요청하세요.',
+              )
+            }
+            className="min-h-10 rounded bg-brand-navy px-4 text-xs font-bold text-white disabled:opacity-50"
+          >
+            공개 원고 초안 저장
+          </button>
+        </section>
+      )}
+
+      {canAnswer && detail.caseConsentGranted && ['ANSWERED', 'CLOSED'].includes(detail.status) && (
+        <section className="space-y-3 rounded-lg border border-border-subtle p-4">
+          <h2 className="text-sm font-extrabold text-brand-navy">익명화 상담사례 전환 초안 (A04)</h2>
+          <p className="text-xs text-text-muted">
+            의뢰인 사례 동의(CASE_CONSENT)가 확인된 상담입니다. 비식별 사례 초안을 생성합니다.
+          </p>
+          <input
+            aria-label="사례 제목"
+            type="text"
+            value={caseTitle}
+            onChange={(e) => setCaseTitle(e.target.value)}
+            placeholder="사례 제목"
+            className="min-h-10 w-full rounded border border-border-subtle px-3 text-xs"
+          />
+          <textarea
+            aria-label="사례 배경 (익명화)"
+            rows={3}
+            value={caseBg}
+            onChange={(e) => setCaseBg(e.target.value)}
+            placeholder="사례 배경 (개인·기업 식별 정보 제거)"
+            className="w-full rounded border border-border-subtle p-2.5 text-xs"
+          />
+          <textarea
+            aria-label="세무 검토 포인트"
+            rows={3}
+            value={caseReview}
+            onChange={(e) => setCaseReview(e.target.value)}
+            placeholder="핵심 세무 검토 포인트"
+            className="w-full rounded border border-border-subtle p-2.5 text-xs"
+          />
+          <button
+            type="button"
+            disabled={busy || !caseTitle.trim() || !caseBg.trim() || !caseReview.trim()}
+            onClick={() =>
+              postJson(
+                '/api/v1/admin/cases',
+                {
+                  sourceType: 'CONSULTATION',
+                  consultId: detail.consultId,
+                  categoryCode: detail.categoryCode,
+                  illustrationKey: detail.categoryCode,
+                  locale: 'ko',
+                  title: caseTitle.trim(),
+                  background: caseBg.trim(),
+                  review: caseReview.trim(),
+                },
+                '익명화 상담사례 초안이 생성되었습니다. A04 상담사례에서 검수 요청하세요.',
+              )
+            }
+            className="min-h-10 rounded bg-brand-teal px-4 text-xs font-bold text-white disabled:opacity-50"
+          >
+            상담사례 초안 생성
+          </button>
         </section>
       )}
     </div>

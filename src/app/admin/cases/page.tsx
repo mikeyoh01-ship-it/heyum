@@ -15,6 +15,9 @@ export default async function AdminCasesPage() {
 
   const list = await listAdminCases({ page: 1, size: 50 });
   const isReviewer = admin.roles.includes('REVIEWER');
+  const canSubmitCase =
+    admin.roles.includes('TAX_ACCOUNTANT') || admin.roles.includes('CONTENT_EDITOR');
+  const canWithdraw = isReviewer || admin.roles.includes('OPS_ADMIN');
 
   return (
     <div className="space-y-4">
@@ -41,7 +44,7 @@ export default async function AdminCasesPage() {
             {list.items.map((item) => {
               const isSelf = item.latestCreatedBy === admin.memberId.toString();
               const actions = [];
-              if (item.status === 'DRAFT') {
+              if (item.status === 'DRAFT' && canSubmitCase) {
                 actions.push({
                   label: '검수 요청',
                   url: `/api/v1/admin/cases/${item.caseId}/review`,
@@ -56,7 +59,7 @@ export default async function AdminCasesPage() {
                   disabled: isSelf,
                 });
               }
-              if (item.status === 'PUBLISHED') {
+              if (item.status === 'PUBLISHED' && canWithdraw) {
                 actions.push({
                   label: '게시 철회',
                   url: `/api/v1/admin/cases/${item.caseId}/withdraw`,

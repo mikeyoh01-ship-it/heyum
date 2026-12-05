@@ -278,7 +278,13 @@ export async function withdrawMemberAccount(params: {
       cancelledConsultations++;
     }
 
-    // Withdraw all consult_publication linked to this member's consultations
+    // Reset visibility_request to PRIVATE and withdraw all consult_publication linked to this member's consultations
+    await client.query(
+      `UPDATE consultation
+       SET visibility_request = 'PRIVATE', updated_at = NOW()
+       WHERE member_id = $1 AND visibility_request <> 'PRIVATE'`,
+      [params.memberId.toString()],
+    );
     const pubRes = await client.query<{ content_id: string }>(
       `UPDATE consult_publication cp
        SET status = 'WITHDRAWN', version = cp.version + 1, updated_at = NOW()

@@ -10,7 +10,7 @@ export async function POST(
 ) {
   const requestId = createRequestId(request);
   try {
-    const adminCtx = await requireAdminSession(request, ['TAX_ACCOUNTANT', 'CONTENT_EDITOR', 'REVIEWER']);
+    const adminCtx = await requireAdminSession(request, ['TAX_ACCOUNTANT', 'CONTENT_EDITOR']);
     const { id } = await context.params;
     const input = caseVersionSchema.parse(await request.json());
     const result = await submitCaseForReview({

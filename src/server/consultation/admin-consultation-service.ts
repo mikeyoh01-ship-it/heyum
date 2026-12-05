@@ -262,10 +262,10 @@ export async function getAdminConsultationDetail(params: {
 
   const roles = new Set(params.adminCtx.roles);
   const isAccountant = roles.has('TAX_ACCOUNTANT');
-  const isIntake = roles.has('INTAKE_MANAGER');
+  const isIntakeOrOps = roles.has('INTAKE_MANAGER') || roles.has('OPS_ADMIN');
   const isReviewer = roles.has('REVIEWER');
 
-  if (!isAccountant && !isIntake && !isReviewer) {
+  if (!isAccountant && !isIntakeOrOps && !isReviewer) {
     await writeAuditLog({
       actorType: 'ADMIN',
       actorId: params.adminCtx.memberId,
@@ -321,22 +321,22 @@ export async function getAdminConsultationDetail(params: {
   const isActivelyAssignedAccountant =
     isAccountant && row.assigned_staff_id === params.adminCtx.staffId.toString();
 
-  // Reviewer can inspect only when publication/case is under review
+  // Reviewer can inspect ONLY when publication/case is actively in REVIEWING state (never DRAFT/REQUESTED)
   let reviewerAllowedRaw = false;
   if (isReviewer && !isActivelyAssignedAccountant) {
     const revCheck = await getPool().query(
-      `SELECT 1 FROM consult_publication WHERE consult_id = $1 AND status IN ('REQUESTED', 'REVIEWING')
+      `SELECT 1 FROM consult_publication WHERE consult_id = $1 AND status = 'REVIEWING'
        UNION
        SELECT 1 FROM case_study cs JOIN content ct ON ct.content_id = cs.content_id
-       WHERE cs.consult_id = $1 AND ct.status IN ('DRAFT', 'REVIEWING')
+       WHERE cs.consult_id = $1 AND ct.status = 'REVIEWING'
        LIMIT 1`,
       [params.consultId],
     );
     reviewerAllowedRaw = revCheck.rows.length > 0;
   }
 
-  // If caller is ONLY TAX_ACCOUNTANT (not INTAKE_MANAGER) and not actively assigned -> 403!
-  if (!isActivelyAssignedAccountant && !isIntake && !reviewerAllowedRaw) {
+  // If caller is ONLY TAX_ACCOUNTANT (not INTAKE_MANAGER/OPS_ADMIN) and not actively assigned -> 403!
+  if (!isActivelyAssignedAccountant && !isIntakeOrOps && !reviewerAllowedRaw) {
     await writeAuditLog({
       actorType: 'ADMIN',
       actorId: params.adminCtx.memberId,
@@ -362,6 +362,8 @@ export async function getAdminConsultationDetail(params: {
   }> = [];
 
   if (canReadRaw) {
+    // REVIEWER (REVIEW_ONLY) must NEVER see unpublished ANSWER_DRAFT messages
+    const msgFilter = isActivelyAssignedAccountant ? '' : `AND type <> 'ANSWER_DRAFT'`;
     const msgRes = await getPool().query<{
       message_id: string;
       type: string;
@@ -371,7 +373,7 @@ export async function getAdminConsultationDetail(params: {
     }>(
       `SELECT message_id, type, body, published_at, created_at
        FROM consult_message
-       WHERE consult_id = $1
+       WHERE consult_id = $1 ${msgFilter}
        ORDER BY created_at ASC, message_id ASC`,
       [params.consultId],
     );

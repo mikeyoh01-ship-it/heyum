@@ -100,6 +100,7 @@ export async function listAdminPublications(params?: { status?: string; page?: n
     status: string;
     version: number;
     latest_title: string | null;
+    latest_body: Record<string, unknown> | null;
     latest_created_by: string | null;
     latest_locale: string | null;
     approved_at: Date | null;
@@ -107,13 +108,14 @@ export async function listAdminPublications(params?: { status?: string; page?: n
   }>(
     `SELECT cp.pub_id, cp.consult_id, c.public_no, tc.code AS category_code,
             cp.status, cp.version,
-            rev.title AS latest_title, rev.created_by AS latest_created_by, rev.locale AS latest_locale,
+            rev.title AS latest_title, rev.body_json AS latest_body,
+            rev.created_by AS latest_created_by, rev.locale AS latest_locale,
             cp.approved_at, cp.updated_at
      FROM consult_publication cp
      JOIN consultation c ON c.consult_id = cp.consult_id
      JOIN tax_category tc ON tc.category_id = c.category_id
      LEFT JOIN LATERAL (
-       SELECT title, created_by, locale
+       SELECT title, body_json, created_by, locale
        FROM content_revision
        WHERE content_id = cp.content_id
        ORDER BY revision_id DESC
@@ -136,6 +138,9 @@ export async function listAdminPublications(params?: { status?: string; page?: n
       status: r.status,
       version: r.version,
       latestTitle: r.latest_title,
+      latestSummary: r.latest_body ? String(r.latest_body.summary ?? '') : null,
+      latestQuestionSummary: r.latest_body ? String(r.latest_body.questionSummary ?? '') : null,
+      latestAnswerSummary: r.latest_body ? String(r.latest_body.answerSummary ?? '') : null,
       latestCreatedBy: r.latest_created_by,
       latestLocale: r.latest_locale,
       approvedAt: r.approved_at ? new Date(r.approved_at).toISOString() : null,
@@ -287,14 +292,41 @@ export async function submitPublicationForReview(params: {
   }
 
   const out = await withTransaction(async (client) => {
-    const res = await client.query<{ pub_id: string; content_id: string; version: number; status: string }>(
-      `SELECT pub_id, content_id, version, status FROM consult_publication WHERE pub_id = $1 FOR UPDATE`,
+    const res = await client.query<{
+      pub_id: string;
+      consult_id: string;
+      content_id: string;
+      version: number;
+      status: string;
+      visibility_request: string;
+    }>(
+      `SELECT cp.pub_id, cp.consult_id, cp.content_id, cp.version, cp.status, c.visibility_request
+       FROM consult_publication cp
+       JOIN consultation c ON c.consult_id = cp.consult_id
+       WHERE cp.pub_id = $1 FOR UPDATE`,
       [params.pubId],
     );
     const cur = res.rows[0];
     if (!cur) {
       throw new DomainError(404, 'PUBLICATION_NOT_FOUND', '공개 검수 항목을 찾을 수 없습니다.');
     }
+    if (cur.status !== 'REQUESTED') {
+      throw new DomainError(
+        409,
+        'INVALID_PUBLICATION_STATE',
+        '초안 작성(REQUESTED) 상태에서만 검수 요청할 수 있습니다.',
+      );
+    }
+    if (cur.visibility_request !== 'PUBLIC') {
+      throw new DomainError(409, 'PUBLIC_CONSENT_WITHDRAWN', '의뢰인의 공개 요청이 철회되었습니다.');
+    }
+    await assertActiveAccountantAssignment(
+      params.adminCtx.staffId,
+      cur.consult_id,
+      params.requestId,
+      params.adminCtx.memberId,
+      params.ipHash,
+    );
     if (cur.version !== params.expectedVersion) {
       throw new DomainError(409, 'VERSION_CONFLICT', '다른 변경이 먼저 반영되었습니다.');
     }

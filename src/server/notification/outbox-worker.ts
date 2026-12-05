@@ -60,7 +60,7 @@ export async function processPendingNotifications(
   let sent = 0;
   let failed = 0;
 
-  // Claim rows atomically using FOR UPDATE SKIP LOCKED
+  // Atomically claim rows with a 2-minute lease so concurrent workers cannot double-send
   const claimed = await withTransaction(async (client) => {
     const res = await client.query<{
       event_id: string;
@@ -70,12 +70,19 @@ export async function processPendingNotifications(
       payload_json: Record<string, unknown>;
       attempts: number;
     }>(
-      `SELECT event_id, member_id, guest_id, event_type, payload_json, attempts
-       FROM notification_outbox
-       WHERE status IN ('PENDING', 'FAILED') AND next_retry_at <= NOW()
-       ORDER BY event_id ASC
-       LIMIT $1
-       FOR UPDATE SKIP LOCKED`,
+      `WITH picked AS (
+         SELECT event_id
+         FROM notification_outbox
+         WHERE status IN ('PENDING', 'FAILED') AND next_retry_at <= NOW()
+         ORDER BY event_id ASC
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE notification_outbox o
+       SET next_retry_at = NOW() + INTERVAL '2 minutes', updated_at = NOW()
+       FROM picked
+       WHERE o.event_id = picked.event_id
+       RETURNING o.event_id, o.member_id, o.guest_id, o.event_type, o.payload_json, o.attempts`,
       [limit],
     );
     return res.rows;
@@ -125,25 +132,24 @@ export async function processPendingNotifications(
       await getPool().query(
         `UPDATE notification_outbox
          SET status = 'SENT', attempts = attempts + 1, last_error = NULL, updated_at = NOW()
-         WHERE event_id = $1`,
+         WHERE event_id = $1 AND status IN ('PENDING', 'FAILED')`,
         [row.event_id],
       );
       sent++;
     } catch (err) {
       const nextAttempts = row.attempts + 1;
-      const nextStatus = nextAttempts >= MAX_ATTEMPTS ? 'DEAD' : 'FAILED';
       const backoffSeconds = Math.min(3600, 30 * Math.pow(2, nextAttempts - 1));
       const errMsg = err instanceof Error ? err.message.slice(0, 200) : 'SEND_ERROR';
 
       await getPool().query(
         `UPDATE notification_outbox
-         SET status = $1,
-             attempts = $2,
-             next_retry_at = NOW() + ($3::int || ' seconds')::interval,
-             last_error = $4,
+         SET status = CASE WHEN attempts + 1 >= $1 THEN 'DEAD' ELSE 'FAILED' END,
+             attempts = attempts + 1,
+             next_retry_at = NOW() + ($2::int || ' seconds')::interval,
+             last_error = $3,
              updated_at = NOW()
-         WHERE event_id = $5`,
-        [nextStatus, nextAttempts, backoffSeconds, errMsg, row.event_id],
+         WHERE event_id = $4 AND status IN ('PENDING', 'FAILED')`,
+        [MAX_ATTEMPTS, backoffSeconds, errMsg, row.event_id],
       );
       failed++;
     }

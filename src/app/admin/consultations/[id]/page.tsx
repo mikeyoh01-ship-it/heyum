@@ -44,10 +44,13 @@ export default async function AdminConsultationDetailPage({
     notFound();
   }
 
-  const allStaff = await listAssignableStaff();
-  const accountants = allStaff
-    .filter((s) => s.roles.includes('TAX_ACCOUNTANT'))
-    .map((s) => ({ staffId: s.staffId, name: s.name, email: s.email }));
+  const canAssign =
+    admin.roles.includes('INTAKE_MANAGER') || admin.roles.includes('OPS_ADMIN');
+  const accountants = canAssign
+    ? (await listAssignableStaff())
+        .filter((s) => s.roles.includes('TAX_ACCOUNTANT'))
+        .map((s) => ({ staffId: s.staffId, name: s.name, email: s.email }))
+    : [];
 
   const st = CONSULT_STATUS_META[detail.status] ?? CONSULT_STATUS_META.RECEIVED!;
 

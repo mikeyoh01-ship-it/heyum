@@ -191,14 +191,25 @@ describe('Task 4: Admin Consultation Ops, RBAC Projection, Assignment Revocation
     expect(JSON.stringify(inJson)).not.toContain(rawSecretBody);
     expect(inJson.messages).toEqual([]);
 
-    // RBAC: OPS_ADMIN / SYSTEM_ADMIN blocked from reading raw consultation detail
+    // RBAC: OPS_ADMIN sees metadata only (zero raw body); SYSTEM_ADMIN blocked (403)
     const opsDetail = await adminDetailRoute.GET(
       new Request(`http://localhost:8080/api/v1/admin/consultations/${consultId}`, {
         headers: { cookie: ops.cookie },
       }),
       { params: Promise.resolve({ id: consultId }) },
     );
-    expect(opsDetail.status).toBe(403);
+    expect(opsDetail.status).toBe(200);
+    const opsJson = await opsDetail.json();
+    expect(JSON.stringify(opsJson)).not.toContain(rawSecretBody);
+    expect(opsJson.messages).toEqual([]);
+
+    const sysDetail = await adminDetailRoute.GET(
+      new Request(`http://localhost:8080/api/v1/admin/consultations/${consultId}`, {
+        headers: { cookie: sys.cookie },
+      }),
+      { params: Promise.resolve({ id: consultId }) },
+    );
+    expect(sysDetail.status).toBe(403);
 
     // INTAKE_MANAGER lists assignable staff & assigns to Accountant A
     const staffList = await adminStaffRoute.GET(

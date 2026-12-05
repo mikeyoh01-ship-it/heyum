@@ -13,7 +13,7 @@ export async function POST(
 ) {
   const requestId = createRequestId(request);
   try {
-    const adminCtx = await requireAdminSession(request, ['TAX_ACCOUNTANT', 'REVIEWER']);
+    const adminCtx = await requireAdminSession(request, ['TAX_ACCOUNTANT']);
     const { id } = await context.params;
     const input = pubVersionSchema.parse(await request.json());
     const result = await submitPublicationForReview({

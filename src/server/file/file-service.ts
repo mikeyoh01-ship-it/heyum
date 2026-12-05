@@ -179,18 +179,11 @@ export async function downloadAuthorizedFile(params: {
     uploaded_by_member_id: string | null;
     uploaded_by_guest_id: string | null;
     deleted_at: Date | null;
-    consult_id: string | null;
-    consult_member_id: string | null;
-    consult_guest_id: string | null;
   }>(
-    `SELECT fa.file_id, fa.visibility, fa.object_key, fa.original_name, fa.mime,
-            fa.scan_status, fa.uploaded_by_member_id, fa.uploaded_by_guest_id, fa.deleted_at,
-            c.consult_id, c.member_id AS consult_member_id, c.guest_id AS consult_guest_id
-     FROM file_asset fa
-     LEFT JOIN message_file mf ON mf.file_id = fa.file_id
-     LEFT JOIN consult_message cm ON cm.message_id = mf.message_id
-     LEFT JOIN consultation c ON c.consult_id = cm.consult_id
-     WHERE fa.file_id = $1
+    `SELECT file_id, visibility, object_key, original_name, mime,
+            scan_status, uploaded_by_member_id, uploaded_by_guest_id, deleted_at
+     FROM file_asset
+     WHERE file_id = $1
      LIMIT 1`,
     [params.fileId],
   );
@@ -219,13 +212,30 @@ export async function downloadAuthorizedFile(params: {
     throw new DomainError(403, 'FILE_NOT_CLEAN', '보안 검사를 통과하지 않았거나 삭제된 파일입니다.');
   }
 
+  // Deterministic lookup of all linked consultations (1 file -> at most 1 consultation, still safe via EXISTS)
+  const linkedRes = await getPool().query<{
+    consult_id: string;
+    member_id: string | null;
+    guest_id: string | null;
+  }>(
+    `SELECT DISTINCT c.consult_id, c.member_id, c.guest_id
+     FROM message_file mf
+     JOIN consult_message cm ON cm.message_id = mf.message_id
+     JOIN consultation c ON c.consult_id = cm.consult_id
+     WHERE mf.file_id = $1`,
+    [file.file_id],
+  );
+  const linkedConsults = linkedRes.rows;
+
   let authorized = false;
 
   if (session.subjectType === 'GUEST' && session.guestId) {
-    if (file.consult_id) {
-      authorized =
-        session.scopeConsultId?.toString() === file.consult_id &&
-        file.consult_guest_id === session.guestId.toString();
+    if (linkedConsults.length > 0) {
+      authorized = linkedConsults.some(
+        (c) =>
+          session.scopeConsultId?.toString() === c.consult_id &&
+          c.guest_id === session.guestId!.toString(),
+      );
     } else {
       authorized = file.uploaded_by_guest_id === session.guestId.toString();
     }
@@ -239,8 +249,8 @@ export async function downloadAuthorizedFile(params: {
       throw new DomainError(401, 'UNAUTHORIZED', '유효한 회원 계정이 아닙니다.');
     }
 
-    if (file.consult_id) {
-      if (file.consult_member_id === session.memberId.toString()) {
+    if (linkedConsults.length > 0) {
+      if (linkedConsults.some((c) => c.member_id === session.memberId!.toString())) {
         authorized = true;
       } else if (session.mfaVerifiedAt != null) {
         // Only active-assigned TAX_ACCOUNTANT with MFA may download private consultation files
@@ -253,10 +263,15 @@ export async function downloadAuthorizedFile(params: {
            WHERE s.member_id = $1
              AND s.active = TRUE
              AND r.code = 'TAX_ACCOUNTANT'
-             AND ca.consult_id = $2
              AND ca.ended_at IS NULL
+             AND EXISTS (
+               SELECT 1
+               FROM message_file mf
+               JOIN consult_message cm ON cm.message_id = mf.message_id
+               WHERE mf.file_id = $2 AND cm.consult_id = ca.consult_id
+             )
            LIMIT 1`,
-          [session.memberId.toString(), file.consult_id],
+          [session.memberId.toString(), file.file_id],
         );
         authorized = staffCheck.rows.length > 0;
       }

@@ -209,6 +209,18 @@ export async function publishContentRevision(params: {
   const allowSelfApproval = getEnv().ALLOW_SELF_APPROVAL;
 
   const out = await withTransaction(async (client) => {
+    const cRes = await client.query<{ kind: string }>(
+      `SELECT kind FROM content WHERE content_id = $1 FOR UPDATE`,
+      [params.contentId],
+    );
+    if (!cRes.rows[0] || ['PUBLIC_CONSULT', 'CASE'].includes(cRes.rows[0].kind)) {
+      throw new DomainError(
+        403,
+        'CMS_PUBLISH_FORBIDDEN',
+        '공개 상담 및 상담사례는 전용 검수·승인 API를 통해서만 게시할 수 있습니다.',
+      );
+    }
+
     const revRes = params.revisionId
       ? await client.query<{ revision_id: string; created_by: string | null }>(
           `SELECT revision_id, created_by FROM content_revision
@@ -254,7 +266,12 @@ export async function publishContentRevision(params: {
       [params.contentId],
     );
 
-    return { contentId: params.contentId, locale: params.locale, revisionId: rev.revision_id };
+    return {
+      contentId: params.contentId,
+      locale: params.locale,
+      revisionId: rev.revision_id,
+      selfApprovalOverride: isSelf,
+    };
   });
 
   safeRevalidateTag('guides');
@@ -270,10 +287,14 @@ export async function publishContentRevision(params: {
     result: 'SUCCESS',
     requestId: params.requestId,
     ipHash: params.ipHash,
-    metadata: { locale: params.locale, revisionId: out.revisionId },
+    metadata: {
+      locale: params.locale,
+      revisionId: out.revisionId,
+      selfApprovalOverride: out.selfApprovalOverride,
+    },
   });
 
-  return out;
+  return { contentId: out.contentId, locale: out.locale, revisionId: out.revisionId };
 }
 
 export async function createAdminPolicy(params: {

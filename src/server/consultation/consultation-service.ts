@@ -9,6 +9,19 @@ import { assertStatusTransition, type ConsultStatus } from '@/server/consultatio
 
 export const MAX_FILES_PER_MESSAGE = 5;
 export const MAX_BYTES_PER_CONSULTATION = 50 * 1024 * 1024;
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+
+export function normalizeIdempotencyKey(raw?: string | null): string | null {
+  const trimmed = raw?.trim() || null;
+  if (trimmed && trimmed.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+    throw new DomainError(
+      400,
+      'INVALID_IDEMPOTENCY_KEY',
+      `Idempotency-Key는 최대 ${MAX_IDEMPOTENCY_KEY_LENGTH}자까지 허용됩니다.`,
+    );
+  }
+  return trimmed;
+}
 
 export function safeRevalidateTag(tag: string): void {
   try {
@@ -129,6 +142,21 @@ export async function attachVerifiedFilesToMessage(
     if (f.scan_status !== 'CLEAN') {
       throw new DomainError(409, 'FILE_NOT_CLEAN', '보안 검사를 통과한 파일만 첨부할 수 있습니다.');
     }
+    const attachedElsewhere = await client.query(
+      `SELECT 1
+       FROM message_file mf
+       JOIN consult_message cm ON cm.message_id = mf.message_id
+       WHERE mf.file_id = $1 AND cm.consult_id <> $2
+       LIMIT 1`,
+      [fileId, params.consultId],
+    );
+    if (attachedElsewhere.rows.length > 0) {
+      throw new DomainError(
+        409,
+        'FILE_ALREADY_ATTACHED',
+        '이미 다른 상담에 첨부된 파일은 재사용할 수 없습니다.',
+      );
+    }
     totalBytes += Number(f.bytes);
     if (totalBytes > MAX_BYTES_PER_CONSULTATION) {
       throw new DomainError(
@@ -158,9 +186,16 @@ export async function createMemberConsultation(params: {
   status: ConsultStatus;
   idempotentReplay: boolean;
 }> {
-  const idemKey = params.idempotencyKey?.trim() || null;
+  const idemKey = normalizeIdempotencyKey(params.idempotencyKey);
 
-  const result = await withTransaction(async (client) => {
+  let result: {
+    consultId: string;
+    publicNo: string;
+    status: ConsultStatus;
+    idempotentReplay: boolean;
+  };
+  try {
+    result = await withTransaction(async (client) => {
     if (idemKey) {
       const existing = await client.query<{
         consult_id: string;
@@ -284,13 +319,38 @@ export async function createMemberConsultation(params: {
       ],
     );
 
-    return {
-      consultId,
-      publicNo,
-      status: 'RECEIVED' as ConsultStatus,
-      idempotentReplay: false,
-    };
-  });
+      return {
+        consultId,
+        publicNo,
+        status: 'RECEIVED' as ConsultStatus,
+        idempotentReplay: false,
+      };
+    });
+  } catch (err) {
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode === '23505' && idemKey) {
+      const existing = await getPool().query<{
+        consult_id: string;
+        public_no: string;
+        status: ConsultStatus;
+        member_id: string | null;
+      }>(
+        `SELECT consult_id, public_no, status, member_id
+         FROM consultation WHERE idempotency_key = $1 LIMIT 1`,
+        [idemKey],
+      );
+      if (existing.rows[0] && existing.rows[0].member_id === params.memberId.toString()) {
+        return {
+          consultId: existing.rows[0].consult_id,
+          publicNo: existing.rows[0].public_no,
+          status: existing.rows[0].status,
+          idempotentReplay: true,
+        };
+      }
+      throw new DomainError(409, 'IDEMPOTENCY_CONFLICT', '이미 사용된 요청 키입니다.');
+    }
+    throw err;
+  }
 
   if (!result.idempotentReplay) {
     await writeAuditLog({
@@ -581,9 +641,10 @@ export async function addMemberFollowUp(params: {
   ipHash?: string | null;
 }): Promise<{ messageId: string; status: ConsultStatus; idempotentReplay: boolean }> {
   await assertMemberOwnsConsultation(params.memberId, params.consultId, params.requestId, params.ipHash);
-  const idemKey = params.idempotencyKey?.trim() || null;
+  const idemKey = normalizeIdempotencyKey(params.idempotencyKey);
 
-  return withTransaction(async (client) => {
+  try {
+    return await withTransaction(async (client) => {
     if (idemKey) {
       const existing = await client.query<{
         message_id: string;
@@ -667,12 +728,43 @@ export async function addMemberFollowUp(params: {
       ]);
     }
 
-    return {
-      messageId: msgIns.rows[0]!.message_id,
-      status: nextStatus,
-      idempotentReplay: false,
-    };
-  });
+      return {
+        messageId: msgIns.rows[0]!.message_id,
+        status: nextStatus,
+        idempotentReplay: false,
+      };
+    });
+  } catch (err) {
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode === '23505' && idemKey) {
+      const existing = await getPool().query<{
+        message_id: string;
+        consult_id: string;
+        author_id: string | null;
+      }>(
+        `SELECT message_id, consult_id, author_id
+         FROM consult_message WHERE idempotency_key = $1 LIMIT 1`,
+        [idemKey],
+      );
+      if (
+        existing.rows[0] &&
+        existing.rows[0].consult_id === params.consultId &&
+        existing.rows[0].author_id === params.memberId.toString()
+      ) {
+        const curStatus = await getPool().query<{ status: ConsultStatus }>(
+          `SELECT status FROM consultation WHERE consult_id = $1`,
+          [params.consultId],
+        );
+        return {
+          messageId: existing.rows[0].message_id,
+          status: curStatus.rows[0]!.status,
+          idempotentReplay: true,
+        };
+      }
+      throw new DomainError(409, 'IDEMPOTENCY_CONFLICT', '이미 사용된 요청 키입니다.');
+    }
+    throw err;
+  }
 }
 
 export async function transitionMemberOwnConsultation(params: {
@@ -755,6 +847,10 @@ export async function withdrawMemberConsultationConsent(params: {
   const withdrawnPurposes: string[] = [];
 
   await withTransaction(async (client) => {
+    // Lock consultation row to serialize cleanly with publication approval / case publishing
+    await client.query(`SELECT consult_id FROM consultation WHERE consult_id = $1 FOR UPDATE`, [
+      params.consultId,
+    ]);
     const withdrawPublic = params.purpose === 'PUBLIC_VISIBILITY' || params.purpose === 'ALL';
     const withdrawCase = params.purpose === 'CASE_CONSENT' || params.purpose === 'ALL';
 

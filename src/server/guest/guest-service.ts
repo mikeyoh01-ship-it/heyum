@@ -8,6 +8,7 @@ import {
   generatePublicNo,
   loadClientVisibleMessages,
   MAX_FILES_PER_MESSAGE,
+  normalizeIdempotencyKey,
   type ConsultationMessageDto,
 } from '@/server/consultation/consultation-service';
 import { assertStatusTransition, type ConsultStatus } from '@/server/consultation/state-machine';
@@ -15,9 +16,8 @@ import { getPool, withTransaction } from '@/server/db/client';
 import { DomainError } from '@/server/http/domain-error';
 import { encryptField, hmacSha256 } from '@/server/security/crypto';
 import { assertCsrfValid, CsrfError } from '@/server/security/csrf';
-import { issueOtpChallenge, verifyOtpChallenge } from '@/server/security/otp';
+import { issueOtpChallenge, OtpError, verifyOtpChallenge } from '@/server/security/otp';
 import {
-  bindGuestSessionConsultation,
   createSession,
   getSessionFromRequest,
   type ActiveSession,
@@ -172,17 +172,24 @@ export async function requestGuestChallenge(params: {
 
   if (match.rows[0]) {
     const consultId = BigInt(match.rows[0].consult_id);
-    const otp = await issueOtpChallenge({
-      purpose: 'GUEST_LOOKUP',
-      subjectRef: normEmail,
-      scopeConsultId: consultId,
-      ipHash: params.ipHash,
-    });
-    await getMailProvider().sendMail({
-      to: normEmail,
-      subject: '[세무회계 혜윰] 비회원 상담 조회 이메일 인증번호',
-      text: `접수번호(${publicNo}) 조회를 위한 인증번호는 ${otp.rawCodeForMail} 입니다. (5분 이내 입력)`,
-    });
+    try {
+      const otp = await issueOtpChallenge({
+        purpose: 'GUEST_LOOKUP',
+        subjectRef: normEmail,
+        scopeConsultId: consultId,
+        ipHash: params.ipHash,
+      });
+      await getMailProvider().sendMail({
+        to: normEmail,
+        subject: '[세무회계 혜윰] 비회원 상담 조회 이메일 인증번호',
+        text: `접수번호(${publicNo}) 조회를 위한 인증번호는 ${otp.rawCodeForMail} 입니다. (5분 이내 입력)`,
+      });
+    } catch (err) {
+      // Do not return 429 cooldown oracle on GUEST_LOOKUP (would reveal existence of publicNo+email)
+      if (!(err instanceof OtpError && err.code === 'OTP_COOLDOWN')) {
+        throw err;
+      }
+    }
   }
 
   return { ok: true, expiresInSec: 300 };
@@ -302,40 +309,58 @@ export async function createGuestConsultation(params: {
   status: ConsultStatus;
   idempotentReplay: boolean;
 }> {
-  const idemKey = params.idempotencyKey?.trim() || null;
+  const idemKey = normalizeIdempotencyKey(params.idempotencyKey);
 
-  const result = await withTransaction(async (client) => {
-    if (idemKey) {
-      const existing = await client.query<{
-        consult_id: string;
-        public_no: string;
-        status: ConsultStatus;
-        guest_id: string | null;
-      }>(
-        `SELECT consult_id, public_no, status, guest_id
-         FROM consultation WHERE idempotency_key = $1 LIMIT 1`,
-        [idemKey],
-      );
-      if (existing.rows[0]) {
-        if (existing.rows[0].guest_id !== params.guestCtx.guestId.toString()) {
-          throw new DomainError(409, 'IDEMPOTENCY_CONFLICT', '이미 사용된 요청 키입니다.');
+  let result: {
+    consultId: bigint;
+    publicNo: string;
+    status: ConsultStatus;
+    idempotentReplay: boolean;
+  };
+  try {
+    result = await withTransaction(async (client) => {
+      if (idemKey) {
+        const existing = await client.query<{
+          consult_id: string;
+          public_no: string;
+          status: ConsultStatus;
+          guest_id: string | null;
+        }>(
+          `SELECT consult_id, public_no, status, guest_id
+           FROM consultation WHERE idempotency_key = $1 LIMIT 1`,
+          [idemKey],
+        );
+        if (existing.rows[0]) {
+          if (existing.rows[0].guest_id !== params.guestCtx.guestId.toString()) {
+            throw new DomainError(409, 'IDEMPOTENCY_CONFLICT', '이미 사용된 요청 키입니다.');
+          }
+          return {
+            consultId: BigInt(existing.rows[0].consult_id),
+            publicNo: existing.rows[0].public_no,
+            status: existing.rows[0].status,
+            idempotentReplay: true,
+          };
         }
-        return {
-          consultId: BigInt(existing.rows[0].consult_id),
-          publicNo: existing.rows[0].public_no,
-          status: existing.rows[0].status,
-          idempotentReplay: true,
-        };
       }
-    }
 
-    if (params.guestCtx.scopeConsultId !== null) {
-      throw new DomainError(
-        409,
-        'GUEST_SESSION_ALREADY_BOUND',
-        '이미 상담이 접수된 비회원 인증 세션입니다. 새 상담은 이메일 재인증 후 신청해 주세요.',
+      // Lock user_session row inside TX to prevent concurrent 1-session multi-consultation race
+      const sessRow = await client.query<{ scope_consult_id: string | null }>(
+        `SELECT scope_consult_id
+         FROM user_session
+         WHERE session_id = $1 AND subject_type = 'GUEST' AND revoked_at IS NULL
+         FOR UPDATE`,
+        [params.guestCtx.session.sessionId.toString()],
       );
-    }
+      if (!sessRow.rows[0]) {
+        throw new DomainError(401, 'UNAUTHORIZED', '유효한 비회원 세션이 아닙니다.');
+      }
+      if (sessRow.rows[0].scope_consult_id !== null) {
+        throw new DomainError(
+          409,
+          'GUEST_SESSION_ALREADY_BOUND',
+          '이미 상담이 접수된 비회원 인증 세션입니다. 새 상담은 이메일 재인증 후 신청해 주세요.',
+        );
+      }
 
     const catRes = await client.query<{ category_id: string; code: string }>(
       `SELECT category_id, code FROM tax_category WHERE code = $1 LIMIT 1`,
@@ -422,16 +447,47 @@ export async function createGuestConsultation(params: {
       ],
     );
 
-    return {
-      consultId: BigInt(consultId),
-      publicNo,
-      status: 'RECEIVED' as ConsultStatus,
-      idempotentReplay: false,
-    };
-  });
+      // Bind session scope_consult_id atomically inside the SAME transaction
+      await client.query(
+        `UPDATE user_session
+         SET scope_consult_id = $2, updated_at = NOW()
+         WHERE session_id = $1 AND scope_consult_id IS NULL`,
+        [params.guestCtx.session.sessionId.toString(), consultId],
+      );
+
+      return {
+        consultId: BigInt(consultId),
+        publicNo,
+        status: 'RECEIVED' as ConsultStatus,
+        idempotentReplay: false,
+      };
+    });
+  } catch (err) {
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode === '23505' && idemKey) {
+      const existing = await getPool().query<{
+        consult_id: string;
+        public_no: string;
+        status: ConsultStatus;
+        guest_id: string | null;
+      }>(
+        `SELECT consult_id, public_no, status, guest_id
+         FROM consultation WHERE idempotency_key = $1 LIMIT 1`,
+        [idemKey],
+      );
+      if (existing.rows[0] && existing.rows[0].guest_id === params.guestCtx.guestId.toString()) {
+        return {
+          publicNo: existing.rows[0].public_no,
+          status: existing.rows[0].status,
+          idempotentReplay: true,
+        };
+      }
+      throw new DomainError(409, 'IDEMPOTENCY_CONFLICT', '이미 사용된 요청 키입니다.');
+    }
+    throw err;
+  }
 
   if (!result.idempotentReplay) {
-    await bindGuestSessionConsultation(params.guestCtx.session.sessionId, result.consultId);
     await writeAuditLog({
       actorType: 'GUEST',
       actorId: params.guestCtx.guestId,
@@ -521,9 +577,10 @@ export async function addGuestFollowUp(params: {
     throw new DomainError(403, 'FORBIDDEN', '권한이 없는 상담입니다.');
   }
   const consultId = params.guestCtx.scopeConsultId.toString();
-  const idemKey = params.idempotencyKey?.trim() || null;
+  const idemKey = normalizeIdempotencyKey(params.idempotencyKey);
 
-  return withTransaction(async (client) => {
+  try {
+    return await withTransaction(async (client) => {
     if (idemKey) {
       const existing = await client.query<{
         message_id: string;
@@ -600,12 +657,43 @@ export async function addGuestFollowUp(params: {
       await client.query(`UPDATE consultation SET updated_at = NOW() WHERE consult_id = $1`, [consultId]);
     }
 
-    return {
-      messageId: msgIns.rows[0]!.message_id,
-      status: nextStatus,
-      idempotentReplay: false,
-    };
-  });
+      return {
+        messageId: msgIns.rows[0]!.message_id,
+        status: nextStatus,
+        idempotentReplay: false,
+      };
+    });
+  } catch (err) {
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode === '23505' && idemKey) {
+      const existing = await getPool().query<{
+        message_id: string;
+        consult_id: string;
+        guest_id: string | null;
+      }>(
+        `SELECT message_id, consult_id, guest_id
+         FROM consult_message WHERE idempotency_key = $1 LIMIT 1`,
+        [idemKey],
+      );
+      if (
+        existing.rows[0] &&
+        existing.rows[0].consult_id === consultId &&
+        existing.rows[0].guest_id === params.guestCtx.guestId.toString()
+      ) {
+        const curStatus = await getPool().query<{ status: ConsultStatus }>(
+          `SELECT status FROM consultation WHERE consult_id = $1`,
+          [consultId],
+        );
+        return {
+          messageId: existing.rows[0].message_id,
+          status: curStatus.rows[0]!.status,
+          idempotentReplay: true,
+        };
+      }
+      throw new DomainError(409, 'IDEMPOTENCY_CONFLICT', '이미 사용된 요청 키입니다.');
+    }
+    throw err;
+  }
 }
 
 export async function transitionGuestConsultation(params: {

@@ -265,10 +265,12 @@ export async function updateAdminCase(params: {
     const csRes = await client.query<{
       case_id: string;
       content_id: string;
+      consult_id: string | null;
       source_type: string;
+      status: string;
       version: number;
     }>(
-      `SELECT cs.case_id, cs.content_id, cs.source_type, c.version
+      `SELECT cs.case_id, cs.content_id, cs.consult_id, cs.source_type, c.status, c.version
        FROM case_study cs
        JOIN content c ON c.content_id = cs.content_id
        WHERE cs.case_id = $1 FOR UPDATE`,
@@ -277,6 +279,25 @@ export async function updateAdminCase(params: {
     const cur = csRes.rows[0];
     if (!cur) {
       throw new DomainError(404, 'CASE_NOT_FOUND', '상담사례를 찾을 수 없습니다.');
+    }
+    if (cur.source_type === 'CONSULTATION') {
+      if (!params.adminCtx.roles.includes('TAX_ACCOUNTANT') || !cur.consult_id) {
+        throw new DomainError(
+          403,
+          'FORBIDDEN',
+          '상담 기반 사례는 배정된 담당 세무사만 수정할 수 있습니다.',
+        );
+      }
+      await assertActiveAccountantAssignment(
+        params.adminCtx.staffId,
+        cur.consult_id,
+        params.requestId,
+        params.adminCtx.memberId,
+        params.ipHash,
+      );
+    }
+    if (cur.status === 'WITHDRAWN') {
+      throw new DomainError(409, 'CASE_WITHDRAWN', '철회된 사례는 수정할 수 없습니다.');
     }
     if (cur.version !== params.input.version) {
       throw new DomainError(409, 'VERSION_CONFLICT', '다른 변경이 먼저 반영되었습니다.');
@@ -333,8 +354,14 @@ export async function submitCaseForReview(params: {
   }
 
   return withTransaction(async (client) => {
-    const res = await client.query<{ content_id: string; version: number }>(
-      `SELECT cs.content_id, c.version
+    const res = await client.query<{
+      content_id: string;
+      consult_id: string | null;
+      source_type: string;
+      status: string;
+      version: number;
+    }>(
+      `SELECT cs.content_id, cs.consult_id, cs.source_type, c.status, c.version
        FROM case_study cs
        JOIN content c ON c.content_id = cs.content_id
        WHERE cs.case_id = $1 FOR UPDATE`,
@@ -342,6 +369,30 @@ export async function submitCaseForReview(params: {
     );
     const cur = res.rows[0];
     if (!cur) throw new DomainError(404, 'CASE_NOT_FOUND', '상담사례를 찾을 수 없습니다.');
+    if (cur.status !== 'DRAFT') {
+      throw new DomainError(409, 'INVALID_CASE_STATE', '초안(DRAFT) 상태의 사례만 검수 요청할 수 있습니다.');
+    }
+    if (cur.source_type === 'CONSULTATION') {
+      if (!params.adminCtx.roles.includes('TAX_ACCOUNTANT') || !cur.consult_id) {
+        throw new DomainError(403, 'FORBIDDEN', '상담 기반 사례는 배정된 담당 세무사만 검수 요청할 수 있습니다.');
+      }
+      await assertActiveAccountantAssignment(
+        params.adminCtx.staffId,
+        cur.consult_id,
+        params.requestId,
+        params.adminCtx.memberId,
+        params.ipHash,
+      );
+      const consentRes = await client.query<{ granted: boolean }>(
+        `SELECT granted FROM consent_record
+         WHERE consult_id = $1 AND purpose = 'CASE_CONSENT'
+         ORDER BY recorded_at DESC, consent_id DESC LIMIT 1`,
+        [cur.consult_id],
+      );
+      if (!consentRes.rows[0]?.granted) {
+        throw new DomainError(409, 'CASE_CONSENT_WITHDRAWN', '의뢰인의 사례 활용 동의가 철회되었습니다.');
+      }
+    }
     if (cur.version !== params.expectedVersion) {
       throw new DomainError(409, 'VERSION_CONFLICT', '다른 변경이 먼저 반영되었습니다.');
     }
@@ -392,6 +443,10 @@ export async function publishAdminCase(params: {
     }
 
     if (cur.source_type === 'CONSULTATION' && cur.consult_id) {
+      // Lock consultation row to serialize cleanly with member consent withdrawal
+      await client.query(`SELECT consult_id FROM consultation WHERE consult_id = $1 FOR UPDATE`, [
+        cur.consult_id,
+      ]);
       const consentRes = await client.query<{ granted: boolean }>(
         `SELECT granted FROM consent_record
          WHERE consult_id = $1 AND purpose = 'CASE_CONSENT'
@@ -442,7 +497,12 @@ export async function publishAdminCase(params: {
       [cur.content_id, params.expectedVersion],
     );
 
-    return { caseId: params.caseId, status: 'PUBLISHED' as const, version: upd.rows[0]!.version };
+    return {
+      caseId: params.caseId,
+      status: 'PUBLISHED' as const,
+      version: upd.rows[0]!.version,
+      selfApprovalOverride: isSelf,
+    };
   });
 
   safeRevalidateTag('cases');
@@ -456,10 +516,10 @@ export async function publishAdminCase(params: {
     result: 'SUCCESS',
     requestId: params.requestId,
     ipHash: params.ipHash,
-    metadata: { locale: params.locale },
+    metadata: { locale: params.locale, selfApprovalOverride: out.selfApprovalOverride },
   });
 
-  return out;
+  return { caseId: out.caseId, status: out.status, version: out.version };
 }
 
 export async function withdrawAdminCase(params: {
