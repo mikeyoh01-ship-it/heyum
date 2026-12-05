@@ -2,6 +2,7 @@ import type { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { AuthGuardError } from '@/server/auth/guards';
 import { AuthServiceError } from '@/server/auth/member-auth-service';
+import { DomainError } from '@/server/http/domain-error';
 import { jsonError } from '@/server/http/response';
 import { CsrfError } from '@/server/security/csrf';
 import { OtpError } from '@/server/security/otp';
@@ -26,6 +27,14 @@ export function handleApiError(err: unknown, requestId: string): NextResponse {
   if (err instanceof AuthServiceError) {
     return jsonError(err.code, err.message, err.status, {
       requestId,
+      retryAfterSec: err.retryAfterSec,
+    });
+  }
+
+  if (err instanceof DomainError) {
+    return jsonError(err.code, err.message, err.status, {
+      requestId,
+      fieldErrors: err.fieldErrors,
       retryAfterSec: err.retryAfterSec,
     });
   }

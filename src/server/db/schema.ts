@@ -159,6 +159,7 @@ export const consultMessage = pgTable('consult_message', {
   guestId: bigint('guest_id', { mode: 'bigint' }).references(() => guestContact.guestId),
   body: text('body'),
   type: varchar('type', { length: 30 }).notNull(),
+  idempotencyKey: varchar('idempotency_key', { length: 128 }).unique(),
   publishedAt: timestamp('published_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
