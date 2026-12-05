@@ -140,6 +140,18 @@ export async function markSessionMfaVerified(sessionId: bigint): Promise<void> {
   );
 }
 
+export async function bindGuestSessionConsultation(
+  sessionId: bigint,
+  consultId: bigint,
+): Promise<void> {
+  await getPool().query(
+    `UPDATE user_session
+     SET scope_consult_id = $2, updated_at = NOW()
+     WHERE session_id = $1 AND subject_type = 'GUEST' AND revoked_at IS NULL`,
+    [sessionId.toString(), consultId.toString()],
+  );
+}
+
 export async function revokeSession(sessionId: bigint): Promise<void> {
   await getPool().query(
     `UPDATE user_session SET revoked_at = NOW(), updated_at = NOW() WHERE session_id = $1`,
