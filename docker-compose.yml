@@ -17,6 +17,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      HEALTH_CHECK_DB: "true"
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ALLOW_PEXELS_IMAGES: ${ALLOW_PEXELS_IMAGES:-true}
@@ -59,6 +60,7 @@ services:
     command: ["npx", "tsx", "src/worker/index.ts"]
     environment:
       NODE_ENV: production
+      HEALTH_CHECK_DB: "true"
       DATABASE_URL: postgresql://${POSTGRES_USER:-heyum}:${POSTGRES_PASSWORD:-heyum_dev_password_change_me}@db:5432/${POSTGRES_DB:-heyum}
       APP_ENC_KEY: ${APP_ENC_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       APP_HMAC_SECRET: ${APP_HMAC_SECRET:-heyum-dev-hmac-secret-at-least-32-chars-long-replace-in-prod}
