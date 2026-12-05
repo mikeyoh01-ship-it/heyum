@@ -1,4 +1,5 @@
 import { getEnv } from '@/server/config/env';
+import { processPendingNotifications } from '@/server/notification/outbox-worker';
 
 let stopped = false;
 
@@ -14,7 +15,15 @@ async function main() {
   getEnv();
   console.log('[heyum-worker] started');
   while (!stopped) {
-    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    try {
+      const res = await processPendingNotifications(25);
+      if (res.sent > 0 || res.failed > 0) {
+        console.log(`[heyum-worker] notifications sent=${res.sent} failed=${res.failed}`);
+      }
+    } catch (err) {
+      console.error('[heyum-worker] outbox poll error', err instanceof Error ? err.message : err);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
   console.log('[heyum-worker] stopped');
 }
