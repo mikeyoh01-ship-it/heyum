@@ -1,9 +1,15 @@
 services:
   nginx:
-    image: nginx:1.27-alpine
+    container_name: heyum-nginx
+    image: heyum-nginx:1.27-alpine
+    build:
+      context: ./docker
+      dockerfile: infra.Dockerfile
+      args:
+        UPSTREAM_IMAGE: nginx:1.27-alpine
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "${WEB_HOST_PORT:-8080}:80"
     volumes:
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -11,6 +17,8 @@ services:
         condition: service_healthy
 
   web:
+    container_name: heyum-app
+    image: heyum-app:local
     build:
       context: .
       dockerfile: Dockerfile
@@ -18,7 +26,7 @@ services:
     environment:
       NODE_ENV: production
       HEALTH_CHECK_DB: "true"
-      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:${WEB_HOST_PORT:-8080}}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ALLOW_PEXELS_IMAGES: ${ALLOW_PEXELS_IMAGES:-true}
       ALLOW_SELF_APPROVAL: ${ALLOW_SELF_APPROVAL:-false}
@@ -53,9 +61,9 @@ services:
       retries: 10
 
   worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    container_name: heyum-worker
+    image: heyum-app:local
+    pull_policy: never
     restart: unless-stopped
     command: ["npx", "tsx", "src/worker/index.ts"]
     environment:
@@ -79,13 +87,21 @@ services:
       GUEST_AUTO_CLOSE_DAYS: ${GUEST_AUTO_CLOSE_DAYS:-30}
       GUEST_RETENTION_DAYS: ${GUEST_RETENTION_DAYS:-90}
     depends_on:
+      web:
+        condition: service_started
       db:
         condition: service_healthy
       mailpit:
         condition: service_started
 
   db:
-    image: postgres:16-alpine
+    container_name: heyum-db
+    image: heyum-postgres:16-alpine
+    build:
+      context: ./docker
+      dockerfile: infra.Dockerfile
+      args:
+        UPSTREAM_IMAGE: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-heyum}
@@ -102,14 +118,26 @@ services:
       retries: 15
 
   mailpit:
-    image: axllent/mailpit:latest
+    container_name: heyum-mailpit
+    image: heyum-mailpit:local
+    build:
+      context: ./docker
+      dockerfile: infra.Dockerfile
+      args:
+        UPSTREAM_IMAGE: axllent/mailpit:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:1025:1025"
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"
 
   storage:
-    image: rustfs/rustfs:latest
+    container_name: heyum-storage
+    image: heyum-storage:local
+    build:
+      context: ./docker
+      dockerfile: infra.Dockerfile
+      args:
+        UPSTREAM_IMAGE: rustfs/rustfs:latest
     restart: unless-stopped
     environment:
       RUSTFS_VOLUMES: /data
@@ -125,7 +153,13 @@ services:
       - heyum_storage:/data
 
   clamav:
-    image: clamav/clamav-debian:latest
+    container_name: heyum-clamav
+    image: heyum-clamav:local
+    build:
+      context: ./docker
+      dockerfile: infra.Dockerfile
+      args:
+        UPSTREAM_IMAGE: clamav/clamav-debian:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:3310:3310"
